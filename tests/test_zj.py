@@ -15,18 +15,29 @@ SPEC.loader.exec_module(zj)
 
 
 class SessionNameTests(unittest.TestCase):
-    def test_same_basename_paths_get_distinct_stable_names(self):
+    def test_project_name_is_readable_without_a_collision(self):
         with tempfile.TemporaryDirectory() as root:
-            first = Path(root, "one", "api")
-            second = Path(root, "two", "api")
+            project = Path(root, "research", "recc")
+            project.mkdir(parents=True)
+
+            self.assertEqual(zj.session_name_for(project), "research-recc")
+
+    def test_colliding_project_names_get_distinct_stable_suffixes(self):
+        with tempfile.TemporaryDirectory() as root:
+            first = Path(root, "one", "work", "api")
+            second = Path(root, "two", "work", "api")
             first.mkdir(parents=True)
             second.mkdir(parents=True)
 
-            first_name = zj.session_name_for(first)
+            first_candidates = zj.merge_candidates([first, second], [])
+            second_candidates = zj.merge_candidates([first, second], [])
+            first_name = first_candidates[0].session_name
+            second_name = first_candidates[1].session_name
 
-            self.assertEqual(first_name, zj.session_name_for(first))
-            self.assertNotEqual(first_name, zj.session_name_for(second))
-            self.assertRegex(first_name, r"one-api--[0-9a-f]{8}$")
+            self.assertEqual(first_candidates, second_candidates)
+            self.assertNotEqual(first_name, second_name)
+            self.assertRegex(first_name, r"work-api--[0-9a-f]{8}$")
+            self.assertRegex(second_name, r"work-api--[0-9a-f]{8}$")
 
 
 class ParseSessionsTests(unittest.TestCase):

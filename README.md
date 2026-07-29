@@ -110,15 +110,15 @@ Inside Zellij, it switches sessions without nesting Zellij:
 zellij action switch-session SESSION_NAME --cwd PROJECT_PATH
 ```
 
-Project session names combine the final two path components with an eight-character
-SHA-256 suffix:
+Project session names normally combine the final two path components:
 
 ```text
-~/research/recc  ->  research-recc--a91c3e20
+~/research/recc  ->  research-recc
 ```
 
-The suffix makes names deterministic and prevents projects with the same directory
-name from colliding.
+If multiple discovered projects produce the same name, each receives a deterministic
+eight-character SHA-256 suffix to prevent a collision. A project name can therefore
+change if a colliding project is discovered later.
 
 ## Zellij keybinding
 

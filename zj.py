@@ -54,12 +54,24 @@ SESSION_LINE = re.compile(
 
 
 def session_name_for(path: Path) -> str:
+    return _readable_session_name(_canonical_project(path))
+
+
+def _canonical_project(path: Path) -> Path:
     canonical = path.expanduser().resolve(strict=True)
     if not canonical.is_dir():
         raise ZjError(f"not a directory: {canonical}")
-    readable = "-".join(_slug(part) for part in canonical.parts[-2:])
-    digest = hashlib.sha256(os.fsencode(canonical)).hexdigest()[:8]
-    return f"{readable.strip('-') or 'project'}--{digest}"
+    return canonical
+
+
+def _readable_session_name(path: Path) -> str:
+    readable = "-".join(_slug(part) for part in path.parts[-2:])
+    return readable.strip("-") or "project"
+
+
+def _disambiguated_session_name(path: Path, readable: str) -> str:
+    digest = hashlib.sha256(os.fsencode(path)).hexdigest()[:8]
+    return f"{readable}--{digest}"
 
 
 def _slug(value: str) -> str:
@@ -110,9 +122,18 @@ def merge_candidates(paths: list[Path], sessions: list[Session]) -> list[Candida
     sessions_by_name = {session.name: session for session in sessions}
     matched: set[str] = set()
     candidates: list[Candidate] = []
-    for path in paths:
-        canonical = path.expanduser().resolve(strict=True)
-        name = session_name_for(canonical)
+    canonical_paths = [_canonical_project(path) for path in paths]
+    paths_by_name: dict[str, set[Path]] = {}
+    for canonical in canonical_paths:
+        name = _readable_session_name(canonical)
+        paths_by_name.setdefault(name, set()).add(canonical)
+    for canonical in canonical_paths:
+        readable = _readable_session_name(canonical)
+        name = (
+            _disambiguated_session_name(canonical, readable)
+            if len(paths_by_name[readable]) > 1
+            else readable
+        )
         session = sessions_by_name.get(name)
         if session:
             matched.add(name)
