@@ -1,2 +1,163 @@
 # zj
-Zellij Jump: zj jumps between project-centric Zellij sessions.
+
+`zj` is a project-centric [Zellij](https://zellij.dev/) session picker. It combines
+directories from [zoxide](https://github.com/ajeetdsouza/zoxide) with live and saved
+Zellij sessions, then presents them in [fzf](https://github.com/junegunn/fzf).
+
+Use it to jump to a project without first checking whether its session is running,
+saved for resurrection, or not created yet.
+
+## Requirements
+
+- Python 3.10 or newer
+- [Zellij](https://zellij.dev/documentation/installation)
+- [zoxide](https://github.com/ajeetdsouza/zoxide#installation)
+- [fzf](https://github.com/junegunn/fzf#installation)
+- [fd](https://github.com/sharkdp/fd#installation), only for `zj --all`
+
+On macOS with Homebrew:
+
+```sh
+brew install zellij zoxide fzf fd
+```
+
+Make sure zoxide is initialized in your shell so it can learn the directories you
+visit. See the [zoxide setup instructions](https://github.com/ajeetdsouza/zoxide#step-2-add-zoxide-to-your-shell).
+
+## Installation
+
+Install directly from GitHub with [uv](https://docs.astral.sh/uv/guides/tools/):
+
+```sh
+uv tool install git+https://github.com/gurkhaman/zj.git
+```
+
+Or install from a local clone:
+
+```sh
+git clone https://github.com/gurkhaman/zj.git
+cd zj
+uv tool install .
+```
+
+If the installed `zj` command is not on your `PATH`, run `uv tool update-shell` and
+restart your shell.
+
+Without uv, you can symlink the executable into a directory on your `PATH`:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s "$PWD/zj.py" ~/.local/bin/zj
+```
+
+If `~/.local/bin` is not already on your `PATH`, add it in your shell configuration.
+For example, in `~/.zshrc`:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+## Usage
+
+```text
+zj                     Pick from zoxide projects and all Zellij sessions
+zj --all               Also include directories found by fd under your home directory
+zj --sessions          Show only live and saved Zellij sessions
+zj ~/research/recc     Open a directory directly
+zj recc                Resolve and open a zoxide query
+zj exact-session-name  Open an exact Zellij session name
+```
+
+`--all` includes hidden directories but excludes `.git`, `Library`, `node_modules`,
+`.Trash`, `.cache`, and `.npm`. Searching the entire home directory can be slow or
+noisy on large development machines; the default zoxide-backed mode is recommended
+for normal use.
+
+### Picker states
+
+```text
+●  live    Running Zellij session
+○  saved   Exited session that Zellij can resurrect
+   new     Project without a session
+```
+
+The current session is marked with `(current)`. Sessions that do not correspond to a
+discovered project are still included and labeled `session only`.
+
+### Picker keys
+
+| Key | Action |
+| --- | --- |
+| `Enter` | Open, switch to, or resurrect the selected session |
+| `Ctrl-x` | Kill a live session after confirmation (outside Zellij only) |
+| `Ctrl-d` | Permanently delete a saved session after confirmation |
+| `Esc` | Cancel |
+
+Killing sessions is deliberately unavailable when the picker runs inside Zellij,
+because `zj` cannot reliably identify and protect the session hosting the picker.
+
+## How opening a project works
+
+Outside Zellij, `zj` changes to the selected project directory and runs:
+
+```sh
+zellij attach --create SESSION_NAME
+```
+
+Inside Zellij, it switches sessions without nesting Zellij:
+
+```sh
+zellij action switch-session SESSION_NAME --cwd PROJECT_PATH
+```
+
+Project session names combine the final two path components with an eight-character
+SHA-256 suffix:
+
+```text
+~/research/recc  ->  research-recc--a91c3e20
+```
+
+The suffix makes names deterministic and prevents projects with the same directory
+name from colliding.
+
+## Zellij keybinding
+
+Add a binding to the `keybinds` block in `~/.config/zellij/config.kdl`. This example
+opens `zj` in a floating pane with `Ctrl-o`, then `j`:
+
+```kdl
+keybinds {
+    session {
+        bind "j" {
+            Run "zj" {
+                floating true
+                close_on_exit true
+                width "80%"
+                height "70%"
+                x "10%"
+                y "15%"
+            }
+            SwitchToMode "Normal"
+        }
+    }
+}
+```
+
+The Zellij server must have `zj` on its `PATH`. If it does not, replace `"zj"` with
+the absolute path to the executable, such as `"/Users/you/.local/bin/zj"`. See Zellij's
+documentation for the [`Run` keybinding action](https://zellij.dev/documentation/keybindings-possible-actions#run).
+
+## Compatibility
+
+`zj` parses the human-readable output of `zellij list-sessions --no-formatting`.
+That output is not a stable machine-readable interface, so a future Zellij wording
+change may require an update to `zj`. The current implementation has been checked
+against Zellij 0.44.3 and fails loudly if it encounters an unfamiliar format.
+
+## Development
+
+The test suite uses Python's standard library only:
+
+```sh
+python3 -m unittest discover -s tests -v
+```
