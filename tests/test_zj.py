@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 
 MODULE_PATH = Path(__file__).parents[1] / "zj.py"
@@ -95,6 +95,22 @@ class CandidateTests(unittest.TestCase):
 
 
 class TransitionTests(unittest.TestCase):
+    def test_saved_session_cannot_be_opened(self):
+        candidate = zj.Candidate("saved", Path("/tmp/saved"), zj.SessionState.SAVED)
+        with (
+            patch.object(zj, "_inside_zellij") as inside,
+            patch.object(zj.os, "chdir") as chdir,
+            patch.object(zj.os, "execv") as execv,
+            patch.object(zj.subprocess, "run") as run,
+            self.assertRaisesRegex(zj.ZjError, "only be deleted with Ctrl-D"),
+        ):
+            zj._transition(candidate, "/bin/zellij")
+
+        inside.assert_not_called()
+        chdir.assert_not_called()
+        execv.assert_not_called()
+        run.assert_not_called()
+
     def test_outside_zellij_changes_directory_and_execs(self):
         candidate = zj.Candidate(
             "work-api--12345678", Path("/tmp/work api/$x;z"), zj.SessionState.NEW
@@ -110,12 +126,35 @@ class TransitionTests(unittest.TestCase):
         chdir.assert_called_once_with(Path("/tmp/work api/$x;z"))
         execv.assert_called_once_with(
             "/opt/homebrew/bin/zellij",
-            ["/opt/homebrew/bin/zellij", "attach", "--create", "work-api--12345678"],
+            [
+                "/opt/homebrew/bin/zellij",
+                "attach",
+                "--create",
+                "work-api--12345678",
+                "options",
+                "--session-serialization",
+                "false",
+            ],
+        )
+
+    def test_outside_zellij_attaches_to_live_session_without_create_options(self):
+        candidate = zj.Candidate("work-api", Path("/tmp/work api"), zj.SessionState.LIVE)
+        with (
+            patch.object(zj, "_inside_zellij", return_value=False),
+            patch.object(zj.os, "chdir") as chdir,
+            patch.object(zj.os, "execv", side_effect=SystemExit) as execv,
+            self.assertRaises(SystemExit),
+        ):
+            zj._transition(candidate, "/bin/zellij")
+
+        chdir.assert_called_once_with(Path("/tmp/work api"))
+        execv.assert_called_once_with(
+            "/bin/zellij", ["/bin/zellij", "attach", "work-api"]
         )
 
     def test_inside_zellij_switches_without_nesting(self):
         candidate = zj.Candidate(
-            "work-api--12345678", Path("/tmp/work api"), zj.SessionState.SAVED
+            "work-api--12345678", Path("/tmp/work api"), zj.SessionState.LIVE
         )
         run = Mock(return_value=Mock(returncode=0))
         with patch.object(zj, "_inside_zellij", return_value=True), patch.object(
@@ -131,6 +170,72 @@ class TransitionTests(unittest.TestCase):
                 "work-api--12345678",
                 "--cwd",
                 "/tmp/work api",
+            ],
+            check=False,
+        )
+
+    def test_inside_zellij_creates_new_session_without_serialization_before_switching(self):
+        candidate = zj.Candidate(
+            "work-api--12345678", Path("/tmp/work api"), zj.SessionState.NEW
+        )
+        run = Mock(return_value=Mock(returncode=0))
+        with patch.object(zj, "_inside_zellij", return_value=True), patch.object(
+            zj.subprocess, "run", run
+        ):
+            zj._transition(candidate, "/bin/zellij")
+
+        self.assertEqual(
+            run.call_args_list,
+            [
+                call(
+                    [
+                        "/bin/zellij",
+                        "attach",
+                        "--create-background",
+                        "work-api--12345678",
+                        "options",
+                        "--default-cwd",
+                        "/tmp/work api",
+                        "--session-serialization",
+                        "false",
+                    ],
+                    check=False,
+                ),
+                call(
+                    [
+                        "/bin/zellij",
+                        "action",
+                        "switch-session",
+                        "work-api--12345678",
+                        "--cwd",
+                        "/tmp/work api",
+                    ],
+                    check=False,
+                ),
+            ],
+        )
+
+    def test_inside_zellij_does_not_switch_when_background_creation_fails(self):
+        candidate = zj.Candidate("work-api", Path("/tmp/work api"), zj.SessionState.NEW)
+        run = Mock(return_value=Mock(returncode=7))
+        with (
+            patch.object(zj, "_inside_zellij", return_value=True),
+            patch.object(zj.subprocess, "run", run),
+            self.assertRaisesRegex(zj.ZjError, "command failed with exit code 7"),
+        ):
+            zj._transition(candidate, "/bin/zellij")
+
+        run.assert_called_once_with(
+            [
+                "/bin/zellij",
+                "attach",
+                "--create-background",
+                "work-api",
+                "options",
+                "--default-cwd",
+                "/tmp/work api",
+                "--session-serialization",
+                "false",
             ],
             check=False,
         )
@@ -182,6 +287,29 @@ class CommandTests(unittest.TestCase):
 
         self.assertIn(f"{zj.format_candidate(candidates[1])}\t1", run.call_args.kwargs["input"])
 
+    def test_fzf_lists_live_candidates_first_stably_with_original_indices(self):
+        candidates = [
+            zj.Candidate("saved-project", Path("/tmp/saved"), zj.SessionState.SAVED),
+            zj.Candidate("live-session", None, zj.SessionState.LIVE),
+            zj.Candidate("new-project", Path("/tmp/new"), zj.SessionState.NEW),
+            zj.Candidate("live-project", Path("/tmp/live"), zj.SessionState.LIVE),
+            zj.Candidate("saved-session", None, zj.SessionState.SAVED),
+        ]
+        result = Mock(returncode=0, stdout=f"\n{zj.format_candidate(candidates[3])}\t3\n")
+        run = Mock(return_value=result)
+        with patch.object(zj, "_require_command", return_value="/bin/fzf"), patch.object(
+            zj.subprocess, "run", run
+        ):
+            self.assertEqual(zj._pick(candidates), zj.Selection("", candidates[3]))
+
+        self.assertEqual(
+            run.call_args.kwargs["input"],
+            "".join(
+                f"{zj.format_candidate(candidates[index])}\t{index}\n"
+                for index in [1, 3, 0, 2, 4]
+            ),
+        )
+
     def test_fzf_rejects_malformed_or_out_of_range_indices(self):
         candidate = zj.Candidate("scratch", None, zj.SessionState.LIVE)
         outputs = ("\nlabel\t-1\n", "\nlabel\t1\n", "\nlabel\tx\n", "\nlabel\t١\n", "\n0\n")
@@ -219,6 +347,18 @@ class CommandTests(unittest.TestCase):
             any("ctrl-x: unavailable inside Zellij" in arg for arg in run.call_args.args[0])
         )
 
+    def test_fzf_keeps_stderr_attached_for_interactive_ui(self):
+        candidate = zj.Candidate("scratch", None, zj.SessionState.LIVE)
+        run = Mock(return_value=Mock(returncode=130, stdout=""))
+        with patch.object(zj, "_require_command", return_value="/bin/fzf"), patch.object(
+            zj.subprocess, "run", run
+        ):
+            zj._pick([candidate])
+
+        self.assertEqual(run.call_args.kwargs["stdout"], zj.subprocess.PIPE)
+        self.assertNotIn("stderr", run.call_args.kwargs)
+        self.assertNotIn("capture_output", run.call_args.kwargs)
+
     def test_mutation_failure_is_reported(self):
         with patch.object(
             zj.subprocess, "run", return_value=Mock(returncode=7)
@@ -252,6 +392,14 @@ class PickerLoopTests(unittest.TestCase):
         candidate = zj.Candidate("scratch", None, zj.SessionState.LIVE)
         mutate, _, _ = self.run_loop([zj.Selection("ctrl-x", candidate), None])
         mutate.assert_called_once_with(["/bin/zellij", "kill-session", "scratch"])
+
+    def test_enter_on_saved_session_is_refused_and_picker_reopens(self):
+        saved = zj.Candidate("saved", None, zj.SessionState.SAVED)
+        mutate, transition, confirm = self.run_loop([zj.Selection("", saved), None])
+
+        mutate.assert_not_called()
+        transition.assert_not_called()
+        confirm.assert_not_called()
 
     def test_delete_only_accepts_saved_sessions(self):
         live = zj.Candidate("live", None, zj.SessionState.LIVE)

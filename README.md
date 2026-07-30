@@ -2,10 +2,11 @@
 
 `zj` is a project-centric [Zellij](https://zellij.dev/) session picker. It combines
 directories from [zoxide](https://github.com/ajeetdsouza/zoxide) with live and saved
-Zellij sessions, then presents them in [fzf](https://github.com/junegunn/fzf).
+Zellij sessions, then presents them in [fzf](https://github.com/junegunn/fzf). Live
+sessions appear first initially; typing a query lets fzf rank the matches normally.
 
-Use it to jump to a project without first checking whether its session is running,
-saved for resurrection, or not created yet.
+Use it to jump to a live session or create a non-serializing session for a project.
+Saved sessions are shown only so they can be deleted; `zj` does not resurrect them.
 
 ## Requirements
 
@@ -65,7 +66,7 @@ zj --all               Also include directories found by fd under your home dire
 zj --sessions          Show only live and saved Zellij sessions
 zj ~/research/recc     Open a directory directly
 zj recc                Resolve and open a zoxide query
-zj exact-session-name  Open an exact Zellij session name
+zj exact-live-session-name  Open an exact live Zellij session name
 ```
 
 `--all` includes hidden directories but excludes `.git`, `Library`, `node_modules`,
@@ -77,7 +78,7 @@ for normal use.
 
 ```text
 ●  live    Running Zellij session
-○  saved   Exited session that Zellij can resurrect
+○  saved   Exited session available for deletion
    new     Project without a session
 ```
 
@@ -88,27 +89,38 @@ discovered project are still included and labeled `session only`.
 
 | Key | Action |
 | --- | --- |
-| `Enter` | Open, switch to, or resurrect the selected session |
+| `Enter` | Open a live session or create a new project session |
 | `Ctrl-x` | Kill a live session after confirmation (outside Zellij only) |
 | `Ctrl-d` | Permanently delete a saved session after confirmation |
 | `Esc` | Cancel |
 
 Killing sessions is deliberately unavailable when the picker runs inside Zellij,
 because `zj` cannot reliably identify and protect the session hosting the picker.
+Saved sessions cannot be opened with Enter or as direct targets; delete one with
+`Ctrl-d`, then open its project as a new session.
 
 ## How opening a project works
 
-Outside Zellij, `zj` changes to the selected project directory and runs:
+Outside Zellij, `zj` attaches directly to an existing live session. For a new project
+session, it changes to the project directory and runs:
 
 ```sh
-zellij attach --create SESSION_NAME
+zellij attach --create SESSION_NAME options --session-serialization false
 ```
 
-Inside Zellij, it switches sessions without nesting Zellij:
+Inside Zellij, it switches directly to an existing live session. For a new project
+session, it first creates a non-serializing session in the background, then switches:
 
 ```sh
+zellij attach --create-background SESSION_NAME options \
+  --default-cwd PROJECT_PATH \
+  --session-serialization false
 zellij action switch-session SESSION_NAME --cwd PROJECT_PATH
 ```
+
+Every session created by `zj` explicitly disables Zellij session serialization,
+regardless of the user's default. Older saved sessions and sessions created by other
+tools can still appear and remain available for deletion with `Ctrl-d`.
 
 Project session names normally combine the final two path components:
 

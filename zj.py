@@ -254,7 +254,13 @@ def _resolve_zoxide(query: str) -> Path | None:
 def _pick(candidates: list[Candidate]) -> Selection | None:
     if not candidates:
         raise ZjError("no projects or Zellij sessions found")
-    records = [f"{format_candidate(candidate)}\t{index}" for index, candidate in enumerate(candidates)]
+    ordered = sorted(
+        enumerate(candidates),
+        key=lambda item: item[1].state is not SessionState.LIVE,
+    )
+    records = [
+        f"{format_candidate(candidate)}\t{index}" for index, candidate in ordered
+    ]
     kill_hint = "ctrl-x: unavailable inside Zellij" if _inside_zellij() else "ctrl-x: kill live"
     result = subprocess.run(
         [
@@ -270,7 +276,7 @@ def _pick(candidates: list[Candidate]) -> Selection | None:
         ],
         input="\n".join(records) + "\n",
         text=True,
-        capture_output=True,
+        stdout=subprocess.PIPE,
         check=False,
     )
     if result.returncode in (1, 130):
@@ -299,10 +305,32 @@ def _mutate(argv: list[str]) -> None:
 
 
 def _transition(candidate: Candidate, zellij: str) -> None:
+    if candidate.state is SessionState.SAVED:
+        raise ZjError("saved sessions can only be deleted with Ctrl-D in the picker")
     if not _inside_zellij():
         if candidate.path is not None:
             os.chdir(candidate.path)
-        os.execv(zellij, [zellij, "attach", "--create", candidate.session_name])
+        argv = [zellij, "attach"]
+        if candidate.state is SessionState.NEW:
+            argv.append("--create")
+        argv.append(candidate.session_name)
+        if candidate.state is SessionState.NEW:
+            argv.extend(("options", "--session-serialization", "false"))
+        os.execv(zellij, argv)
+    if candidate.state is SessionState.NEW:
+        _mutate(
+            [
+                zellij,
+                "attach",
+                "--create-background",
+                candidate.session_name,
+                "options",
+                "--default-cwd",
+                str(candidate.path),
+                "--session-serialization",
+                "false",
+            ]
+        )
     argv = [zellij, "action", "switch-session", candidate.session_name]
     if candidate.path is not None:
         argv.extend(("--cwd", str(candidate.path)))
@@ -374,18 +402,23 @@ def _picker_loop(mode: str, zellij: str) -> None:
             elif _confirm(f"Permanently delete saved session {candidate.session_name!r}?"):
                 _mutate([zellij, "delete-session", candidate.session_name])
             continue
+        if candidate.state is SessionState.SAVED:
+            print("zj: saved sessions can only be deleted with Ctrl-D", file=sys.stderr)
+            continue
         _transition(candidate, zellij)
         return
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="switch, resurrect, or create project-centric Zellij sessions"
+        description="switch, create, or clean up project-centric Zellij sessions"
     )
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--all", action="store_true", help="include directories discovered by fd")
     modes.add_argument("--sessions", action="store_true", help="show only live and saved Zellij sessions")
-    parser.add_argument("target", nargs="?", help="directory, zoxide query, or exact session name")
+    parser.add_argument(
+        "target", nargs="?", help="directory, zoxide query, or exact live session name"
+    )
     return parser.parse_args(argv)
 
 

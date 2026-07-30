@@ -16,9 +16,9 @@
 
 ## Execution Invariants
 
-- Direct targets resolve in this order: existing path, exact live/saved session name, then zoxide query.
-- Outside Zellij, transitions replace the process with `zellij attach --create`; inside Zellij, they use `zellij action switch-session` and pass `--cwd` only for project-backed candidates.
+- Direct targets resolve in this order: existing path, exact live/saved session name, then zoxide query. Saved targets are rejected by the transition boundary.
+- Existing live sessions attach or switch without create options. New sessions always pass `--session-serialization false`; inside Zellij, create them in the background with the project cwd before switching.
 - Keep Zellij session-output parsing strict and fail loudly on unknown shapes; the no-sessions path also depends on Zellij's exact stderr text.
-- Preserve kill/delete state checks, confirmation prompts, and the prohibition on killing sessions from inside Zellij.
-- Keep fzf selection index-based and range-validated. External commands use argument arrays, not shell-serialized candidate data.
+- Preserve kill/delete state checks, confirmation prompts, and the prohibition on killing sessions from inside Zellij. Saved sessions are deletion-only and must never be intentionally resurrected.
+- Keep fzf selection index-based and range-validated. Initially promote live candidates stably while preserving their original indices; fzf may relevance-sort searches. External commands use argument arrays, not shell-serialized candidate data.
 - After kill/delete, refresh sessions and candidates before reopening the picker.
