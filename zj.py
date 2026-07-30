@@ -298,8 +298,8 @@ def _pick(candidates: list[Candidate]) -> Selection | None:
     return Selection(key, candidates[index])
 
 
-def _mutate(argv: list[str]) -> None:
-    result = subprocess.run(argv, check=False)
+def _mutate(argv: list[str], *, cwd: Path | None = None) -> None:
+    result = subprocess.run(argv, cwd=cwd, check=False)
     if result.returncode != 0:
         raise ZjError(f"command failed with exit code {result.returncode}: {' '.join(argv)}")
 
@@ -329,7 +329,8 @@ def _transition(candidate: Candidate, zellij: str) -> None:
                 str(candidate.path),
                 "--session-serialization",
                 "false",
-            ]
+            ],
+            cwd=candidate.path,
         )
     argv = [zellij, "action", "switch-session", candidate.session_name]
     if candidate.path is not None:

@@ -199,6 +199,7 @@ class TransitionTests(unittest.TestCase):
                         "--session-serialization",
                         "false",
                     ],
+                    cwd=Path("/tmp/work api"),
                     check=False,
                 ),
                 call(
@@ -237,6 +238,7 @@ class TransitionTests(unittest.TestCase):
                 "--session-serialization",
                 "false",
             ],
+            cwd=Path("/tmp/work api"),
             check=False,
         )
 
