@@ -9,7 +9,6 @@
       systems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-darwin"
         "aarch64-darwin"
       ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
@@ -63,6 +62,7 @@
         default = {
           type = "app";
           program = "${self.packages.${system}.default}/bin/zj";
+          meta.description = "Jump between project-centric Zellij sessions";
         };
       });
 
