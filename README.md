@@ -166,6 +166,25 @@ That output is not a stable machine-readable interface, so a future Zellij wordi
 change may require an update to `zj`. The current implementation has been checked
 against Zellij 0.44.3 and fails loudly if it encounters an unfamiliar format.
 
+## Rex picker
+
+[`rex/init.lua`](rex/init.lua) is a separate project picker for the Rex terminal. It
+does not use the `zj` command, Zellij, or fzf. It needs zoxide on the machine whose
+projects you want to open.
+
+Copy the file into the Rex configuration on the computer that runs the Rex app, not
+on the remote host. On Windows, that is `%AppData%\rex\init.lua`; on macOS and Linux, it is
+`~/.config/rex/init.lua`. If you already have
+an `init.lua`, merge the two instead of overwriting yours. Then run **Reload Config**
+in Rex.
+
+- **Open Project…** (`Ctrl-Shift-o`) lists live sessions first, then zoxide projects.
+  Choosing a project switches to its session, or creates one in that directory.
+- **Close Sessions…**, in the command palette, closes sessions after confirmation.
+
+Sessions are matched to projects by label, so a renamed session is no longer linked to
+its project. The picker has been used in the Windows app; the Mac app is untested.
+
 ## Development
 
 The test suite uses Python's standard library only:
